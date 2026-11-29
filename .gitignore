@@ -11,3 +11,5 @@ ml/artifacts/*
 !ml/artifacts/.gitkeep
 
 docs/ml/VIVA_GUIDE.md
+# course submission documents (kept local)
+for_semester_project/
