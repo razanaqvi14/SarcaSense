@@ -1,5 +1,5 @@
 """Faithfulness of attention (occlusion) + check that embedding_matrix.pkl equals the checkpoint embedding.
-See docs/ml/VIVA_GUIDE.md, Appendix D for how to run it."""
+See ml/README.md, "Running the analysis scripts"."""
 import pickle, statistics as st, random
 from pathlib import Path
 import numpy as np, torch

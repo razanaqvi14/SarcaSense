@@ -52,7 +52,7 @@ backend/              SERVICE: FastAPI app, tests, Dockerfile
   artifacts/          best_model.pt + word_to_index.json (loaded at startup)
 frontend/             React app, nginx.conf, Dockerfile
 docs/                 documentation (index: docs/README.md)
-  ml/                 MODEL card + VIVA_GUIDE (AI/ML questions and answers)
+  ml/                 MODEL card (data, architecture, results, limits)
   engineering/        ARCHITECTURE, API, SECURITY, DEPLOYMENT
   SETUP_GUIDE.md      install on another PC
 deploy/               single-container image + nginx config for hosting platforms (Render, Railway, Fly)

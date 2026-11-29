@@ -2,7 +2,6 @@
 
 | I want to… | Read |
 |---|---|
-| **Prepare for questions on the AI/ML side** | [ml/VIVA_GUIDE.md](ml/VIVA_GUIDE.md) |
 | See the model card (data, architecture, results, limits) | [ml/MODEL.md](ml/MODEL.md) |
 | Install the project on another PC | [SETUP_GUIDE.md](SETUP_GUIDE.md) |
 | Understand how the web app is built | [engineering/ARCHITECTURE.md](engineering/ARCHITECTURE.md) |

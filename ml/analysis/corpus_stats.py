@@ -1,5 +1,5 @@
 """Word2Vec corpus statistics and nearest neighbours (needs gensim).
-See docs/ml/VIVA_GUIDE.md, Appendix D for how to run it."""
+See ml/README.md, "Running the analysis scripts"."""
 import collections
 from gensim.models import Word2Vec
 w = Word2Vec.load("/ml/word2vec.model")

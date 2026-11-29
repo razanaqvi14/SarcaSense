@@ -1,6 +1,6 @@
 # Model card
 
-Source: [`ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb`](../../ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb) (trained on Kaggle, Python 3.11, GPU). For the full explanation and exam preparation see [VIVA_GUIDE.md](VIVA_GUIDE.md).
+Source: [`ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb`](../../ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb) (trained on Kaggle, Python 3.11, GPU).
 
 ## At a glance
 

@@ -1,5 +1,5 @@
 """Probe the deployed model: parameter count, embedding norms, latency, probe sentences, attention on padding.
-Run inside the backend image (see docs/ml/VIVA_GUIDE.md, Appendix D)."""
+Run inside the backend image (see ml/README.md, "Running the analysis scripts")."""
 import time, statistics as st, math
 from pathlib import Path
 import torch

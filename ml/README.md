@@ -11,7 +11,7 @@ ml/
 │   ├── word2vec.model          gensim Word2Vec model (only needed to retrain/inspect embeddings)
 │   └── embedding_matrix.pkl    the 23,228 × 300 matrix (redundant: it is inside best_model.pt)
 ├── export_for_serving.py       copies best_model.pt and converts the vocabulary to JSON for backend/artifacts/
-└── analysis/                   scripts that measure the deployed model (probes, faithfulness, corpus stats); see docs/ml/VIVA_GUIDE.md, Appendix D
+└── analysis/                   scripts that measure the deployed model (probes, faithfulness, corpus stats); see "Running the analysis scripts" below
 ```
 
 ## What the notebook does, in order
@@ -36,8 +36,26 @@ ml/
 
 If you change the architecture, update `backend/app/ml/model.py`; if you change the text cleaning, update `backend/app/ml/preprocess.py` and the expected values in `backend/tests/test_preprocess.py`. The service loads weights by parameter name, so layer names must match.
 
+## Running the analysis scripts
+
+The scripts in `analysis/` import the service code (`app.ml...`) and use fixed container paths: the deployed artifacts at `/srv/artifacts/` (already in the backend image) and the notebook outputs at `/ml/` (mount `ml/artifacts/` there). Build the backend image first (`docker compose build backend`), then from the project root:
+
+```bash
+docker run --rm -e PYTHONPATH=/srv \
+  -v "$PWD/ml/analysis:/analysis:ro" -v "$PWD/ml/artifacts:/ml:ro" \
+  sarcasense-backend:1.0.0 python /analysis/probe_model.py
+```
+
+Swap in `cleaning_examples.py` or `faithfulness_check.py` the same way (`faithfulness_check.py` needs `embedding_matrix.pkl` in `ml/artifacts/`). `corpus_stats.py` needs `word2vec.model` and gensim, which the image does not include:
+
+```bash
+docker run --rm -u root -e PYTHONPATH=/srv \
+  -v "$PWD/ml/analysis:/analysis:ro" -v "$PWD/ml/artifacts:/ml:ro" \
+  sarcasense-backend:1.0.0 sh -c "pip install -q gensim && python /analysis/corpus_stats.py"
+```
+
 ## Reproducibility notes
 
-- The notebook sets **no random seed**, so the 80/10/10 split, weight initialisation, batch order and the random `<UNK>` vector differ on every run. The saved artifacts are therefore the only exact record of the reported results. See [docs/ml/VIVA_GUIDE.md](../docs/ml/VIVA_GUIDE.md) Parts 11–12 for what to add.
+- The notebook sets **no random seed**, so the 80/10/10 split, weight initialisation, batch order and the random `<UNK>` vector differ on every run. The saved artifacts are therefore the only exact record of the reported results. To make runs repeatable, seed `random`, `numpy` and `torch` (and Word2Vec) before splitting and training, and save the split indices.
 - The notebook paths (`/kaggle/input/...`) and `fireducks` pandas backend are Kaggle-specific; to rerun locally, download the dataset JSON and swap the path.
 - Training ran on Python 3.11 (Kaggle); the service runs on Python 3.12.10. Weights are plain tensors and load identically.
