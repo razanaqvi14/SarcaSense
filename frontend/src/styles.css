@@ -152,6 +152,18 @@ a:hover { color: var(--red); }
 .samples button:hover { color: var(--ink); padding-left: 4px; }
 .samples button:hover::before { opacity: 1; transform: none; }
 
+/* model + explanation pickers */
+.controls { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.controls label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.controls select, .batch-input select {
+  font: 0.95rem var(--sans); color: var(--ink); background: transparent;
+  border: 0; border-bottom: 1px solid var(--rule); padding: 6px 0; border-radius: 0; cursor: pointer;
+  width: 100%; max-width: 100%; text-overflow: ellipsis;
+}
+.controls select:focus { border-bottom-color: var(--red); outline: none; }
+.controls select option, .batch-input select option { background: var(--panel); color: var(--ink); }
+.controls-note { flex-basis: 100%; margin: 0; }
+
 .error { color: var(--red); font-weight: 600; margin: 14px 0; border-left: 3px solid var(--red); padding-left: 12px; }
 
 /* ---------- the dispatch (result) ---------- */
@@ -181,6 +193,7 @@ a:hover { color: var(--red); }
   100% { opacity: 1; transform: rotate(-3deg) scale(1); }
 }
 
+.byline { margin: 14px 0 0; }
 .confidence { text-align: right; }
 .confidence .num { font: 700 2.6rem/1 var(--serif); font-variant-numeric: tabular-nums; }
 .confidence .num sup { font-size: 1rem; vertical-align: top; position: relative; top: 0.35em; margin-left: 2px; }
@@ -212,6 +225,13 @@ a:hover { color: var(--red); }
   animation-delay: calc(var(--base) + var(--a) * 650ms);
 }
 @keyframes sweep { to { transform: scaleX(1) rotate(-0.6deg); } }
+/* signed explanations: colour says which way the word pushed */
+.is-signed .token.pos::before { background: rgba(var(--mark-sarcastic), calc(0.08 + var(--a) * 0.85)); }
+.is-signed .token.neg::before { background: rgba(var(--mark-sincere), calc(0.08 + var(--a) * 0.85)); }
+.token.unk { text-decoration: underline dotted var(--muted); text-decoration-thickness: 2px; text-underline-offset: 0.18em; }
+.caption .key { display: inline-block; width: 0.9em; height: 0.9em; vertical-align: -0.1em; border: 1px solid var(--rule); }
+.caption .key.pos { background: rgb(var(--mark-sarcastic)); }
+.caption .key.neg { background: rgb(var(--mark-sincere)); }
 
 /* heavy hitters: ink flips dark, the word pops, and a rank footnote appears */
 .token.strong { animation: wordIn 0.4s ease both, ink 0.3s ease forwards, pop 0.55s cubic-bezier(0.3, 1.6, 0.5, 1) forwards; animation-delay: calc(var(--i) * 45ms), calc(var(--base) + var(--a) * 650ms + 250ms), calc(var(--base) + var(--a) * 650ms + 400ms); }
@@ -270,9 +290,14 @@ a:hover { color: var(--red); }
   outline: 1px solid var(--rule); outline-offset: -1px;
 }
 @keyframes grow { to { transform: scaleX(1); } }
+.influence li.pos .bar i { background: rgb(var(--mark-sarcastic)); }
+.influence li.neg .bar i { background: rgb(var(--mark-sincere)); }
 .influence .pct { font: 600 0.75rem var(--mono); text-align: right; color: var(--muted); }
 
 .notice { margin: 18px 0 0; padding: 10px 14px; border: 1px dashed var(--rule); font-size: 0.92rem; }
+.reading-notes { margin-top: 26px; }
+.reading-notes .notice { margin-top: 8px; }
+.notice.warn { border: 1px solid var(--red); border-left-width: 4px; }
 .fineprint { margin-top: 18px; }
 
 /* ---------- forms (auth, account) ---------- */
@@ -307,10 +332,34 @@ a:hover { color: var(--red); }
 .entries .verdict-tag.n { background: rgba(var(--mark-sincere), 0.55); color: var(--on-mark); padding: 3px 8px; }
 .entries blockquote { margin: 10px 0 6px; font: 400 1.3rem/1.4 var(--serif); }
 .entries .small { margin: 0; }
+.entries .model-tag { font: 600 0.66rem var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-left: 10px; }
 .linkbtn { background: none; border: 0; padding: 0; cursor: pointer; font: 600 0.68rem var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .linkbtn:hover { color: var(--red); }
 .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; }
 .empty { padding: 30px 0; font: italic 1.2rem var(--serif); color: var(--muted); }
+
+/* ---------- batch ---------- */
+.batch-input textarea { min-height: 150px; font-size: 1.05rem; }
+.batch-input .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 12px; }
+.batch-input input[type="file"] { font: 0.85rem var(--sans); color: var(--muted); max-width: 100%; }
+.batch-input input[type="file"]::file-selector-button {
+  font: 700 0.68rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
+  background: transparent; color: var(--ink); border: 1px solid var(--ink); padding: 8px 12px; margin-right: 10px; cursor: pointer;
+}
+.progress { height: 4px; background: var(--hair); margin-top: 14px; }
+.progress i { display: block; height: 100%; background: var(--red); transition: width 0.3s; }
+.batch-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 30px 0 0; flex-wrap: wrap; }
+.batch-table-wrap { overflow-x: auto; margin-top: 12px; border-top: 3px solid var(--rule); }
+.batch-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.batch-table th { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.batch-table td { padding: 9px 8px 9px 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
+.batch-table td.text { font: 1rem/1.35 var(--serif); min-width: 16rem; }
+.batch-table td.num { font: 600 0.8rem var(--mono); text-align: right; white-space: nowrap; }
+.batch-table .verdict-tag { font: 700 0.66rem var(--mono); letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 6px; white-space: nowrap; color: var(--on-mark); }
+.batch-table .verdict-tag.s { background: rgba(var(--mark-sarcastic), 0.75); }
+.batch-table .verdict-tag.n { background: rgba(var(--mark-sincere), 0.55); }
+.flag { display: inline-block; font: 600 0.62rem var(--mono); letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--muted); color: var(--muted); padding: 1px 5px; margin: 0 4px 4px 0; white-space: nowrap; }
+.flag.warn { border-color: var(--red); color: var(--red); }
 
 footer.container { padding-bottom: 36px; }
 footer .colophon { border-top: 3px double var(--rule); padding-top: 12px; line-height: 1.8; }

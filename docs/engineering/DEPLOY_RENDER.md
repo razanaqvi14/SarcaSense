@@ -28,8 +28,8 @@ visitor ──HTTPS──▶ Render ──▶ one container: nginx ─┬─ sta
 
 **What that means for SarcaSense (measured locally with the same CPU/RAM caps):**
 
-- The app fits in 512 MB: **360 MiB at start-up, 367 MiB after a heavy burst** (peak 414 MiB including file cache), no out-of-memory kills.
-- **Cold start on 0.1 CPU ≈ 53 s** (loading the model), versus 7.7 s at 0.5 CPU. After that, sign-up/login ≈ 0.3 s and a prediction takes a few milliseconds.
+- The app fits in 512 MB with both models loaded (v2 default + v1): **≈ 395 MiB of process memory at start-up** (v1 alone: 355 MiB), ≈ 417 MiB after a burst of 6 parallel clients running every explanation method plus 100-text batches, **peak 449 MiB including file cache**, no out-of-memory kills (measured 2026-12-12 in Docker with a 512 MB limit). Inference runs one request at a time to keep that peak bounded. Headroom is about 60 MB, so a third model would not fit.
+- **Cold start on 0.1 CPU:** this guide first measured ≈ 53 s; a re-measurement on 2026-12-12 on a different Docker setup took ≈ 230–250 s for **both** the old v1-only image and the v2 image, so v2 adds no start-up time; how slow Render's 0.1 CPU really is, check in your logs. At 0.5 CPU the v2 image is ready in ≈ 35 s. Once running: a single analysis with Integrated Gradients ≈ 1.8 s at 0.1 CPU (milliseconds at full CPU); a 100-headline batch ≈ 33 s at 0.1 CPU, so the Batch page sends 50 at a time.
 - So on the free plan, **the first visitor after 15 idle minutes waits roughly 1–2 minutes**. Everyone after that is fast. If you demo it live, open the site yourself 5 minutes beforehand. A paid always-on plan avoids this.
 
 ---
@@ -41,7 +41,7 @@ visitor ──HTTPS──▶ Render ──▶ one container: nginx ─┬─ sta
 
 ## 2. Push the code to GitHub
 
-Follow the push instructions for the `razanaqvi14` account, then confirm on github.com that these exist at the repository root: `render.yaml`, `deploy/Dockerfile`, `backend/`, `frontend/`, and `backend/artifacts/best_model.pt` (≈ 29 MB). Do **not** commit `.env`.
+Follow the push instructions for the `razanaqvi14` account, then confirm on github.com that these exist at the repository root: `render.yaml`, `deploy/Dockerfile`, `backend/`, `frontend/`, `backend/artifacts/best_model.pt` (≈ 29 MB) and `backend/artifacts/rnn_v2/model.pt` (≈ 33 MB). Do **not** commit `.env`.
 
 Optional but recommended: test the exact production image on your machine first.
 
@@ -141,7 +141,7 @@ Docker builds the image in cached layers, and the Dockerfiles are ordered so the
 | `requirements.txt` | minutes | package install and everything after it |
 | first build ever / cache cleared | ~2+ min locally (longer on Render's free CPU) | everything |
 
-Be clear about what this does and does not mean on Render: your site is **one container**, so every deploy replaces the whole container (nginx + API + model together), even for a one-line frontend change. What is incremental is the **build**, not the restart. The restart then includes loading the model (about 53 s on the free plan's 0.1 CPU, 8 s at 0.5 CPU; measured locally). Replacing only the frontend or only the backend independently would need them to be two separate Render services, which costs more and breaks the same-address design (see section 11). Commits that cannot change the site (docs, notebooks, scripts) also redeploy unless you add `[skip render]` to the commit message.
+Be clear about what this does and does not mean on Render: your site is **one container**, so every deploy replaces the whole container (nginx + API + model together), even for a one-line frontend change. What is incremental is the **build**, not the restart. The restart then includes loading both models (between about 1 and 4 minutes on the free plan's 0.1 CPU, ≈ 35 s at 0.5 CPU; measured locally, see section 0). Replacing only the frontend or only the backend independently would need them to be two separate Render services, which costs more and breaks the same-address design (see section 11). Commits that cannot change the site (docs, notebooks, scripts) also redeploy unless you add `[skip render]` to the commit message.
 
 ### Controlling deploys
 
@@ -176,7 +176,7 @@ If the server is old:
 |---|---|
 | **Database schema** (changing an existing table) | The app only creates *missing* tables at start-up, it never alters existing ones, so such a change **breaks the live site**. Add a migration tool (Alembic) before the first schema change |
 | **Environment variables / secrets** | Not in Git. Edit in Render → service → **Environment**; saving redeploys. `render.yaml` changes sync on push, but `sync: false` values (like `DATABASE_URL`) are not asked for again |
-| **New model** | Retrain, run `python ml/export_for_serving.py`, commit `backend/artifacts/`, push. Each new 29 MB model stays in Git history forever, so do this deliberately |
+| **New model** | Retrain, run `python ml/export_v2_for_serving.py` (v2) or `python ml/export_for_serving.py` (v1), commit `backend/artifacts/`, push. Each new 29 MB model stays in Git history forever, so do this deliberately |
 | **Free plan** | The service sleeps after 15 idle minutes, so the first visit after a deploy or a quiet period takes ~1–2 minutes |
 
 ### If a deploy breaks the site

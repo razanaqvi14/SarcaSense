@@ -22,27 +22,27 @@ Networks: `edge` (frontend ↔ backend) and `data` (backend ↔ db, `internal: t
 | `deps.py` | `get_optional_user` / `get_current_user` from the cookie |
 | `ratelimit.py` | slowapi limiter keyed by client IP |
 | `routers/auth.py` | register, login, logout, me, delete-account |
-| `routers/predict.py` | `POST /api/predict` |
+| `routers/predict.py` | `GET /api/models`, `POST /api/predict`, `POST /api/predict/batch` |
 | `routers/history.py` | list, stats, delete one/all |
-| `ml/preprocess.py` | text cleaning ported from the notebook |
-| `ml/model.py` | network definition |
-| `ml/predictor.py` | loads artifacts, runs inference, derives important words |
+| `ml/preprocess.py` / `ml/preprocess_v2.py` | v1 cleaning / v2 "minimal" tokeniser, ported from the notebooks |
+| `ml/model.py` / `ml/model_v2.py` | v1 / v2 network definitions |
+| `ml/predictor.py` | loads both models, runs inference, explanations (IG, occlusion, grad × input, attention), calibration and reliability checks, batch scoring |
 
-**Database.** Tables are created at startup with `Base.metadata.create_all`.
+**Database.** Tables are created at startup with `Base.metadata.create_all`; `upgrade_schema()` then adds columns introduced later (`predictions.model`, `predictions.method`) to existing databases. It is idempotent.
 
 ```
 users(id PK, email UNIQUE idx, password_hash, is_active, created_at)
 predictions(id PK, user_id FK→users ON DELETE CASCADE idx, text, cleaned_text,
-            is_sarcastic, probability, tokens JSON, important_words JSON, created_at idx)
+            is_sarcastic, probability, tokens JSON, important_words JSON, model, method, created_at idx)
 ```
 
 ## Prediction flow
 
-1. Browser `POST /api/predict {text}` (header `X-Requested-With: sarcasense`).
+1. Browser `POST /api/predict {text, model, method}` (header `X-Requested-With: sarcasense`).
 2. nginx forwards, overwriting `X-Forwarded-For` with the real client address.
 3. Rate limit check → CSRF header check → body validation (1–500 chars).
-4. `clean_text` → first 20 tokens → vocabulary lookup (`<UNK>`=1) → left-pad with 0.
-5. Model returns a logit and attention weights; `sigmoid(logit) > 0.5` ⇒ sarcastic.
+4. The chosen model tokenises (v2: minimal tokens, first 24, right-padded; v1: `clean_text`, first 20, left-padded) and looks words up (`<UNK>`=1).
+5. The model returns a logit; the calibrated `sigmoid(logit / T) > 0.5` ⇒ sarcastic. The chosen explanation method scores each token, and the reliability checks (short, truncated, unknown words, borderline, style cues) run.
 6. Attention for real tokens is rescaled so the top word is 1.0; words ≥ 0.5 are "important".
 7. If a user is signed in (and `save` is true) the result is stored; the response is returned.
 

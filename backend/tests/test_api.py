@@ -41,20 +41,24 @@ def test_predict_anonymous_not_saved(client):
     assert body["label"] in {"Sarcastic", "Not Sarcastic"}
     assert 0 <= body["probability"] <= 1
     assert body["id"] is None
-    assert body["tokens"] and max(t["attention"] for t in body["tokens"]) == 1.0
+    assert body["model"] == "v2" and body["method"] == "integrated_gradients" and body["signed"]
+    assert body["tokens"] and max(abs(t["score"]) for t in body["tokens"]) == 1.0
 
 
 def test_predict_long_text_does_not_crash(client):
     text = " ".join(["senator"] * 60)
     r = client.post("/api/predict", json={"text": text}, headers=CSRF)
     assert r.status_code == 200
+    assert len(r.json()["tokens"]) == 24
+    assert any(w["code"] == "truncated" for w in r.json()["warnings"])
+    r = client.post("/api/predict", json={"text": text, "model": "v1"}, headers=CSRF)
     assert len(r.json()["tokens"]) == 20
-    assert any("first 20" in w for w in r.json()["warnings"])
 
 
 def test_predict_unanalysable_text(client):
-    r = client.post("/api/predict", json={"text": "😊✨"}, headers=CSRF)
-    assert r.status_code == 422
+    for model in ("v1", "v2"):
+        r = client.post("/api/predict", json={"text": "😊✨", "model": model}, headers=CSRF)
+        assert r.status_code == 422
 
 
 def test_predict_validation(client):
@@ -83,6 +87,7 @@ def test_auth_and_history_flow(client):
 
     h = client.get("/api/history").json()
     assert h["total"] == 1 and h["items"][0]["id"] == pred_id
+    assert h["items"][0]["model"] == "v2" and h["items"][0]["method"] == "integrated_gradients"
     assert client.get("/api/history/stats").json()["total"] == 1
 
     # Another user cannot see or delete it.
@@ -147,4 +152,82 @@ def test_matches_notebook_example_output(client):
     )
     body = r.json()
     assert body["label"] == "Sarcastic"
+    r = client.post(
+        "/api/predict",
+        json={
+            "text": "Oh great, another Monday. Just what I needed to recharge from the "
+            "exhausting weekend of doing absolutely nothing.",
+            "model": "v1",
+        },
+        headers=CSRF,
+    )
+    body = r.json()
+    assert body["label"] == "Sarcastic" and body["method"] == "attention" and not body["signed"]
     assert body["important_words"] == ["exhausting", "weekend", "of", "doing", "absolutely"]
+
+
+def test_models_listed(client):
+    models = client.get("/api/models").json()
+    assert [m["key"] for m in models] == ["v2", "v1"]
+    v2, v1 = models
+    assert v2["default"] and not v1["default"]
+    assert {m["key"] for m in v2["methods"]} == {"integrated_gradients", "occlusion", "grad_x_input"}
+    assert "attention" in {m["key"] for m in v1["methods"]}
+    assert v2["calibrated"] and 0.8 < v2["test_accuracy"] < 1
+
+
+@pytest.mark.parametrize("model", ["v1", "v2"])
+@pytest.mark.parametrize("method", ["integrated_gradients", "occlusion", "grad_x_input"])
+def test_every_explanation_method(client, model, method):
+    r = client.post(
+        "/api/predict",
+        json={"text": "Area man thrilled to attend another meeting", "model": model, "method": method},
+        headers=CSRF,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["method"] == method and body["signed"]
+    scores = [t["score"] for t in body["tokens"]]
+    assert max(abs(s) for s in scores) == 1.0 and all(-1 <= s <= 1 for s in scores)
+
+
+def test_bad_model_or_method(client):
+    assert client.post("/api/predict", json={"text": "a b c d", "model": "v9"}, headers=CSRF).status_code == 422
+    r = client.post("/api/predict", json={"text": "a b c d", "model": "v2", "method": "attention"}, headers=CSRF)
+    assert r.status_code == 422
+
+
+def test_style_cue_check(client):
+    r = client.post("/api/predict", json={"text": "Area man thrilled to attend another meeting"}, headers=CSRF)
+    body = r.json()
+    assert body["cue_check"]["words"] == ["area", "man"]
+    assert 0 <= body["cue_check"]["probability_without"] <= 1
+    if body["is_sarcastic"]:
+        assert any(w["code"] == "style_cue" for w in body["warnings"])
+
+
+def test_unknown_words_flagged(client):
+    r = client.post("/api/predict", json={"text": "zxqv blorptastic wuzzlefrump grommetted"}, headers=CSRF)
+    body = r.json()
+    assert all(t["unknown"] for t in body["tokens"])
+    assert any(w["code"] == "unknown_words" for w in body["warnings"])
+
+
+def test_batch(client):
+    texts = ["Area man thrilled to attend another meeting", "Senate passes budget bill", "😊", "hi"]
+    r = client.post("/api/predict/batch", json={"texts": texts}, headers=CSRF)
+    assert r.status_code == 200
+    res = r.json()["results"]
+    assert [x["text"] for x in res] == texts
+    assert res[0]["label"] in {"Sarcastic", "Not Sarcastic"} and len(res[0]["top_words"]) <= 3
+    assert res[2]["error"] and res[2]["label"] is None
+    assert "short" in res[3]["flags"]
+    # batch verdicts agree with the single-text endpoint
+    single = client.post("/api/predict", json={"text": texts[0], "save": False}, headers=CSRF).json()
+    assert abs(single["probability"] - res[0]["probability"]) < 1e-6
+
+
+def test_batch_limits(client):
+    assert client.post("/api/predict/batch", json={"texts": []}, headers=CSRF).status_code == 422
+    r = client.post("/api/predict/batch", json={"texts": ["a b c"] * 101}, headers=CSRF)
+    assert r.status_code == 422

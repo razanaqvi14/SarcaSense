@@ -13,3 +13,9 @@ ml/artifacts/*
 docs/ml/VIVA_GUIDE.md
 # course submission documents (kept local)
 for_semester_project/
+
+# v2 notebook outputs from Kaggle (~1.5 GB incl. transformers); backend/artifacts/rnn_v2 holds the deployed copy
+ml/notebooks_output/
+
+# local Claude Code settings
+.claude/

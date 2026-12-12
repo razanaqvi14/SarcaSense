@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 
 const PAGE = 10;
+const MODEL_TAGS = { v1: "v1 model", v2: "v2 model" };
 
 export default function History() {
   const [items, setItems] = useState([]);
@@ -67,6 +68,7 @@ export default function History() {
                 <span className={`verdict-tag ${it.is_sarcastic ? "s" : "n"}`}>
                   {it.is_sarcastic ? "Sarcastic" : "Not sarcastic"} · {conf}%
                 </span>
+                <span className="model-tag" style={{ marginRight: "auto" }}>{MODEL_TAGS[it.model] || it.model}</span>
                 <button className="linkbtn" onClick={() => remove(it.id)} aria-label="Delete this entry">Remove</button>
               </div>
               <blockquote>{it.text}</blockquote>

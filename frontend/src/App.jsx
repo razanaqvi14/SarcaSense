@@ -4,6 +4,7 @@ import Header from "./components/Header";
 import Analyze from "./pages/Analyze";
 import Account from "./pages/Account";
 import AuthForm from "./pages/AuthForm";
+import Batch from "./pages/Batch";
 import History from "./pages/History";
 
 function RequireAuth({ children }) {
@@ -22,6 +23,7 @@ export default function App() {
         <div className="page" key={location.pathname}>
           <Routes location={location}>
             <Route path="/" element={<Analyze />} />
+            <Route path="/batch" element={<Batch />} />
             <Route path="/login" element={<AuthForm mode="login" />} />
             <Route path="/register" element={<AuthForm mode="register" />} />
             <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
@@ -40,7 +42,7 @@ export default function App() {
           >
             Kaggle dataset
           </a>
-          ) · about 87% accurate · it can be wrong
+          ) · v2 is about 88% accurate on headlines it has not seen · it can be wrong
         </div>
       </footer>
     </>

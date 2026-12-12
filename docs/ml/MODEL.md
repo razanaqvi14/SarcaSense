@@ -1,7 +1,46 @@
 # Model card
 
-Source: [`ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb`](../../ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb) (trained on Kaggle, Python 3.11, GPU).
+The site serves two models. **v2 is the default**; v1 stays selectable for comparison.
 
+# SarcaSense-RNN v2 (default)
+
+Source: [`ml/notebooks/sarcasense-v2-research.ipynb`](../../ml/notebooks/sarcasense-v2-research.ipynb) (Kaggle GPU run; outputs in `ml/notebooks_output/`, git-ignored). Exported with `ml/export_v2_for_serving.py` to `backend/artifacts/rnn_v2/`.
+
+| | |
+|---|---|
+| Task | Binary classification of an English news headline: sarcastic (1) / not sarcastic (0) |
+| Data | News Headlines Dataset for Sarcasm Detection v2, 28,395 headlines after removing label conflicts, case/space-insensitive duplicates and < 3-word headlines |
+| Protocol | 3 seeded, stratified 80 / 10 / 10 splits shared by every model in the notebook; all choices made on validation |
+| Tokens | "minimal" cleaning (NFKC, lowercase, words and single punctuation marks kept), chosen over 4 other pipelines by validation accuracy. First 24 tokens, right-padded, packed (the RNN never reads padding) |
+| Embeddings | GloVe 6B-300d (best of random / Word2Vec / FastText / GloVe), **fine-tuned**; vocabulary 26,216 incl. `<PAD>`=0, `<UNK>`=1 (mean vector) |
+| Architecture | Embedding → BiLSTM(104) → BiGRU(104) → **mean pooling** (masked) → dropout 0.38 → linear → logit |
+| Training | Optuna (30 trials, log-scale lr / weight decay) → AdamW lr 1.33e-3, wd 9.9e-5, batch 64; early stopping on validation loss |
+| Parameters | ≈ 8.40 M, all trainable (7.86 M of them in the embedding table) |
+| **Test result** (mean ± std, 3 seeds) | **accuracy 88.3 % ± 0.6**, macro-F1 0.883, MCC 0.765, ROC-AUC 0.954, ECE 0.027 |
+| Calibration | temperature scaling fitted on the seed-0 validation logits: T = 1.033 (the model is already close to calibrated) |
+
+**Serving check.** The export script re-scores the 2,840 seed-0 test headlines with the app's own code (tokeniser + encoder + model): maximum logit difference vs. the notebook 1.4e-6, identical verdicts on all 2,840.
+
+## Why this model (and not a transformer) is served
+
+From the same notebook (test accuracy, mean of 3 seeds): DeBERTa-v3-base 93.7 %, RoBERTa-base 92.6 %, DistilBERT 91.4 %, **v2 RNN 88.3 %**, TF-IDF linear models 87.1–87.5 %, v1 architecture re-run under the same protocol 87.3 %, majority class 52.4 %. The fine-tuned transformers are 257–712 MB on disk and need the `transformers` library; the site runs on Render's free plan (512 MB RAM, 0.1 CPU) alongside nginx, so they do not fit. The v2 RNN is the most accurate model that does.
+
+Honest note: an untuned BiLSTM+BiGRU+attention with GloVe scored 89.1 % in the same run, slightly above the tuned model; Optuna optimised validation loss on seed 0, and that gain did not carry over to the test splits. Only the tuned model's weights were exported.
+
+## What the app adds on top of the notebook
+
+| Feature | How |
+|---|---|
+| Explanations | Integrated Gradients (32 steps, zero-vector baseline for real tokens; default), occlusion (score change when a word is removed), gradient × input. All signed: > 0 pushes towards "sarcastic". v2 has no attention layer (mean pooling), so attention is offered for v1 only |
+| Calibrated probability | `sigmoid(logit / T)`; the raw score is returned too |
+| Unknown words | marked per token; warning when ≥ 30 % of tokens are unknown |
+| Style-cue check | the notebook's 15 TheOnion "source cue" words (weighted log-odds on the seed-0 training split: man, area, nation, report, study, finds, woman, into, only, local, …). If a sarcastic verdict contains any, the text is re-scored without them; a warning appears if the verdict then flips (the notebook's shortcut test) |
+| Borderline flag | calibrated confidence < 65 % |
+| Batch | up to 100 texts per request (the page sends up to 1,000 in chunks); top words come from occlusion |
+
+# SarcaSense v1 (original, still selectable)
+
+Source: [`ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb`](../../ml/notebooks/sarcasm-detection-using-attention-mechanism-87.ipynb) (trained on Kaggle, Python 3.11, GPU).
 ## At a glance
 
 | | |
@@ -57,6 +96,11 @@ Because the attention softmax runs over all 20 slots **including padding** (as t
 - **Attention ≠ explanation:** a moderate correlation (Spearman 0.51 on a 24-sentence check) between attention and the effect of deleting a word.
 - **Reproducibility:** no seed was set; one run; no cross-validation.
 
-## Updating the model
+In the app, v1 also offers Integrated Gradients, occlusion and gradient × input (baseline: zero vectors on the real tokens, padding unchanged), and the same style-cue, unknown-word and borderline checks. It is not calibrated.
 
-See [ml/README.md](../../ml/README.md): retrain, run `python ml/export_for_serving.py`, rebuild the backend image. If the architecture or cleaning changes, update `backend/app/ml/model.py` / `preprocess.py` and the cleaning tests.
+## Updating the models
+
+- **v2:** rerun the v2 notebook, download its `outputs/` folder, then `python ml/export_v2_for_serving.py --src <outputs> --data <dataset json>`. It refuses to export if the serving code does not reproduce the notebook's test logits.
+- **v1:** see [ml/README.md](../../ml/README.md): retrain, run `python ml/export_for_serving.py`.
+
+Rebuild the image afterwards. If an architecture or cleaning step changes, update `backend/app/ml/` and its tests.

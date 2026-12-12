@@ -1,0 +1,41 @@
+{
+ "arch": {
+  "encoder": "bilstm_bigru",
+  "pooling": "mean"
+ },
+ "hp": {
+  "hidden": 104,
+  "dropout": 0.3832174178083536,
+  "lr": 0.0013267588361742723,
+  "weight_decay": 9.850221333293095e-05,
+  "batch_size": 64,
+  "freeze": false
+ },
+ "emb_kind": "glove",
+ "clean": "minimal",
+ "max_words": 24,
+ "left_pad": false,
+ "serving": {
+  "temperature": 1.0332,
+  "style_cues": [
+   "man",
+   "area",
+   "nation",
+   "report",
+   "study",
+   "finds",
+   "woman",
+   "into",
+   "only",
+   "local",
+   "fucking",
+   "new",
+   "entire",
+   "introduces",
+   "shit"
+  ],
+  "test_accuracy": 0.8827,
+  "test_accuracy_std": 0.0059,
+  "accuracy_note": "mean of 3 seeded 80/10/10 splits, v2 research notebook"
+ }
+}

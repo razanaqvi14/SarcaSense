@@ -37,6 +37,9 @@ class Prediction(Base):
     probability: Mapped[float] = mapped_column(Float)
     tokens: Mapped[list] = mapped_column(JSON)
     important_words: Mapped[list] = mapped_column(JSON)
+    # Which model and explanation method produced it. Rows saved before v2 existed are "v1"/"attention".
+    model: Mapped[str] = mapped_column(String(16), default="v2", server_default="v1")
+    method: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, index=True
     )

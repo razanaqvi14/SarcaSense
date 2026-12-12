@@ -23,6 +23,7 @@ export default function Header() {
       </NavLink>
       <nav>
         <NavLink to="/" end>Analyze</NavLink>
+        <NavLink to="/batch">Batch</NavLink>
         {!loading && user && (
           <>
             <NavLink to="/history">History</NavLink>

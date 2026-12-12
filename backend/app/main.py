@@ -8,8 +8,8 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 
 from .config import get_settings
-from .database import Base, engine
-from .ml.predictor import Predictor
+from .database import Base, engine, upgrade_schema
+from .ml.predictor import load_registry
 from .ratelimit import limiter
 from .routers import auth, history, predict
 
@@ -22,17 +22,24 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
-    app.state.predictor = Predictor(settings.model_path, settings.vocab_path)
-    # Touch every lazily-loaded piece (WordNet, contractions, torch kernels) now, so the
+    upgrade_schema()
+    app.state.models = load_registry(
+        settings.model_v2_dir, settings.model_path, settings.vocab_path, settings.default_model
+    )
+    # Touch every lazily-loaded piece (WordNet, contractions, torch kernels, autograd) now, so the
     # memory they need is allocated before traffic arrives rather than during it.
-    app.state.predictor.predict("warm up the model before serving traffic")
-    logger.info("Model loaded and warmed up")
+    for m in app.state.models.models.values():
+        # The default method plus one gradient method (autograd) is enough; occlusion = the batch path.
+        for method in {m.default_method, "integrated_gradients"}:
+            m.analyse("warm up the model before serving traffic", method)
+        m.analyse_batch(["warm up the batch path"])
+    logger.info("Models loaded and warmed up: %s", ", ".join(app.state.models.models))
     yield
 
 
 app = FastAPI(
     title="SarcaSense API",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
     docs_url="/api/docs" if settings.enable_docs else None,
     redoc_url=None,
@@ -78,7 +85,7 @@ def health(request: Request):
     """Liveness + readiness: the model is loaded and the database answers."""
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
-    return {"status": "ok", "model_loaded": hasattr(request.app.state, "predictor")}
+    return {"status": "ok", "model_loaded": hasattr(request.app.state, "models")}
 
 
 app.include_router(auth.router)

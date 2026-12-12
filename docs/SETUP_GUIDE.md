@@ -99,8 +99,9 @@ sarcasense/
 │   ├── requirements.txt
 │   ├── app/…
 │   └── artifacts/
-│       ├── best_model.pt          ← the trained model (≈30 MB)
-│       └── word_to_index.json     ← the vocabulary
+│       ├── rnn_v2/                ← the default v2 model: model.pt (≈33 MB), vocab.json, config.json
+│       ├── best_model.pt          ← the v1 model (≈30 MB)
+│       └── word_to_index.json     ← the v1 vocabulary
 ├── frontend/
 │   ├── Dockerfile
 │   ├── nginx.conf
@@ -110,7 +111,7 @@ sarcasense/
 ├── ml/                            (research; optional on the new PC)
 └── scripts/gen-env.sh, gen-env.ps1
 ```
-If `best_model.pt` or `word_to_index.json` is missing, the backend will crash on start.
+If `rnn_v2/`, `best_model.pt` or `word_to_index.json` is missing, the backend will crash on start.
 
 ---
 

@@ -13,3 +13,5 @@ deploy/README*
 **/.pytest_cache
 backend/tests
 backend/dev.db
+for_semester_project
+.claude

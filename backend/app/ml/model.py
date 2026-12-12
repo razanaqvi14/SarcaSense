@@ -19,7 +19,14 @@ class SarcasmClassifier(nn.Module):
         self.fc = nn.Linear(hidden_dim * 2, 1)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        embeddings = self.embedding(x)
+        return self.forward_embeds(self.embedding(x))
+
+    def forward_embeds(self, embeddings: torch.Tensor, mask: torch.Tensor | None = None):
+        """Same as forward, from word vectors (used for gradient-based explanations).
+
+        `mask` is accepted for interface parity with v2 and ignored: v1 was trained reading
+        its left padding, so it must keep doing so.
+        """
         lstm_output, _ = self.lstm(embeddings)
         gru_output, _ = self.gru(lstm_output)
 

@@ -10,7 +10,10 @@ ml/
 │   ├── word_to_index.pkl       vocabulary
 │   ├── word2vec.model          gensim Word2Vec model (only needed to retrain/inspect embeddings)
 │   └── embedding_matrix.pkl    the 23,228 × 300 matrix (redundant: it is inside best_model.pt)
+├── notebooks/sarcasense-v2-research.ipynb   v2 study: cleaning, embeddings, RNNs vs transformers, explainability (Kaggle GPU)
+├── notebooks_output/            Kaggle outputs of the v2 notebook (~1.5 GB, git-ignored)
 ├── export_for_serving.py       copies best_model.pt and converts the vocabulary to JSON for backend/artifacts/
+├── export_v2_for_serving.py    exports the v2 RNN to backend/artifacts/rnn_v2/ (+ calibration, style cues, parity check)
 └── analysis/                   scripts that measure the deployed model (probes, faithfulness, corpus stats); see "Running the analysis scripts" below
 ```
 
@@ -28,7 +31,13 @@ ml/
 | Evaluate | 123–127 | test set: accuracy 86.5% (2459 / 2842) |
 | Infer | 128–130 | `get_predicted_class_and_important_words` — label plus high-attention words |
 
-## Replacing the deployed model
+## Replacing the deployed models
+
+**v2 (default):** run the v2 notebook on Kaggle, download its `outputs/` into `ml/notebooks_output/sarcasense-v2-research/`, then
+`python ml/export_v2_for_serving.py --data <the dataset .json the notebook used>`. It fits the temperature, recomputes the style-cue words, and refuses to export unless the app's code reproduces the notebook's seed-0 test logits.
+
+**v1:**
+
 
 1. Retrain in the notebook, so that `best_model.pt` and `word_to_index.pkl` land in `ml/artifacts/`.
 2. From the project root: `python ml/export_for_serving.py` (checks that the vocabulary and the embedding table agree).

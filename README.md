@@ -1,11 +1,13 @@
 # SarcaSense
 
-> An attention-based BiLSTM–BiGRU model that flags sarcastic news headlines — and shows which words drove the verdict.
+> A BiLSTM–BiGRU model that flags sarcastic news headlines, shows which words drove the verdict, and says when not to trust it.
 
 **Live demo:** <https://sarcasense.onrender.com> (free hosting: after 15 idle minutes the first visit can take 1–2 minutes to wake up).  
 **Source:** <https://github.com/razanaqvi14/SarcaSense>
 
-A web app that tells you whether a news headline (or any short sentence) is sarcastic, and highlights the words the model paid most attention to. It productionises the model from `sarcasm-detection-using-attention-mechanism-87.ipynb`: a BiLSTM → BiGRU → attention classifier trained on the News Headlines Sarcasm dataset (~87% test accuracy).
+A web app that tells you whether a news headline (or any short sentence) is sarcastic and highlights the words that pushed the model either way. It serves **SarcaSense-RNN v2** from `sarcasense-v2-research.ipynb` (BiLSTM → BiGRU → mean pooling over fine-tuned GloVe, 88.3 % ± 0.6 test accuracy over 3 seeds) by default, and the original **v1** attention model from `sarcasm-detection-using-attention-mechanism-87.ipynb` (86.5 %) for comparison.
+
+Features: choice of model and explanation method (Integrated Gradients, occlusion, gradient × input, attention), calibrated confidence, reliability notes (unknown words, borderline calls, TheOnion-style cue words), batch analysis of pasted lines or CSV files with CSV download, and a per-user history.
 
 | Layer     | Technology                                                       |
 | --------- | ---------------------------------------------------------------- |
@@ -45,11 +47,13 @@ docker compose down -v           # stop and DELETE the database
 ml/                   RESEARCH: notebook, training outputs, export script
   notebooks/          the training/evaluation notebook
   artifacts/          best_model.pt, word2vec.model, pickles (large, git-ignored)
-  export_for_serving.py   promotes a trained model into backend/artifacts/
+  notebooks_output/    Kaggle outputs of the v2 notebook (large, git-ignored)
+  export_for_serving.py   promotes the v1 model into backend/artifacts/
+  export_v2_for_serving.py  promotes the v2 model into backend/artifacts/rnn_v2/ (with a parity check)
 backend/              SERVICE: FastAPI app, tests, Dockerfile
   app/ml/             preprocessing, model definition, predictor (ported from the notebook)
   app/routers/        auth, predict, history endpoints
-  artifacts/          best_model.pt + word_to_index.json (loaded at startup)
+  artifacts/          rnn_v2/ (v2) + best_model.pt, word_to_index.json (v1), loaded at startup
 frontend/             React app, nginx.conf, Dockerfile
 docs/                 documentation (index: docs/README.md)
   ml/                 MODEL card (data, architecture, results, limits)
@@ -61,7 +65,7 @@ scripts/              gen-env.sh / gen-env.ps1 (create .env), package.sh (archiv
 docker-compose.yml
 ```
 
-The notebook and its training outputs live in `ml/` and are not used at runtime — the embedding weights are already inside `best_model.pt`. See [ml/README.md](ml/README.md).
+The notebooks and their training outputs live in `ml/` and are not used at runtime — the embedding weights are already inside the exported model files. See [ml/README.md](ml/README.md).
 
 ## Changing code
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import ResultCard from "../components/ResultCard";
+import { ModelPicker, useChoice, useModels } from "../models";
 import { SAMPLES } from "../samples";
 
 const MAX = 500;
@@ -15,6 +16,8 @@ export default function Analyze() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const resultRef = useRef(null);
+  const { models, error: modelsError } = useModels();
+  const { model, method, update } = useChoice(models);
 
   async function submit(e) {
     e.preventDefault();
@@ -22,7 +25,7 @@ export default function Analyze() {
     setBusy(true);
     setError("");
     try {
-      setResult(await api.predict(text));
+      setResult(await api.predict(text, { model: model?.key, method }));
       setRunId((n) => n + 1); // new key => the result animation replays
       requestAnimationFrame(() =>
         resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -65,6 +68,8 @@ export default function Analyze() {
           </button>
         </div>
 
+        <ModelPicker models={models} model={model} method={method} onChange={update} />
+
         <ul className="samples">
           {SAMPLES.map((s) => (
             <li key={s}>
@@ -79,7 +84,7 @@ export default function Analyze() {
         )}
       </form>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {(error || modelsError) && <p className="error" role="alert">{error || modelsError}</p>}
       <div ref={resultRef} style={{ scrollMarginTop: 12 }}>
         {result && <ResultCard key={runId} result={result} />}
       </div>

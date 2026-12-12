@@ -34,9 +34,16 @@ class Settings(BaseSettings):
     rate_limit_login: str = "10/minute"
     rate_limit_register: str = "5/minute"
     rate_limit_predict: str = "30/minute"
+    rate_limit_batch: str = "20/minute"
+    # Texts per batch request (the web page sends bigger files in chunks of this size).
+    max_batch_items: int = 100
 
+    # v2 (default): directory written by ml/export_v2_for_serving.py
+    model_v2_dir: Path = ARTIFACTS_DIR / "rnn_v2"
+    # v1 (original model, still selectable)
     model_path: Path = ARTIFACTS_DIR / "best_model.pt"
     vocab_path: Path = ARTIFACTS_DIR / "word_to_index.json"
+    default_model: str = "v2"
 
     @field_validator("database_url")
     @classmethod

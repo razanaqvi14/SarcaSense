@@ -13,7 +13,7 @@
 | Authorization | Every history query is scoped to the authenticated user; other users' ids return `404` |
 | SQL injection | SQLAlchemy ORM with bound parameters only |
 | Input limits | Text ≤ 500 chars, nginx body ≤ 16 KB, password ≤ 128 chars (bounds hashing cost), pagination `limit` ≤ 100 |
-| Rate limiting | Per client IP: login 10/min, register 5/min, predict 30/min (configurable in `config.py`). nginx overwrites `X-Forwarded-For` so it can't be spoofed |
+| Rate limiting | Per client IP: login 10/min, register 5/min, predict 30/min, batch 20/min of up to 100 texts (configurable in `config.py`). nginx caps request bodies at 16 KB, except 256 KB for `/api/predict/batch`. nginx overwrites `X-Forwarded-For` so it can't be spoofed |
 | Model loading | `torch.load(weights_only=True)`; vocabulary is JSON, not pickle |
 | Secrets | In `.env` (git-ignored, mode 600 from `gen-env.sh`); compose refuses to start if they are missing; app refuses a `SECRET_KEY` under 32 chars |
 | Containers | Non-root users, `read_only` root FS, `cap_drop: ALL`, `no-new-privileges`, memory/pid limits; DB on an internal-only network with no published port; API docs off by default |
