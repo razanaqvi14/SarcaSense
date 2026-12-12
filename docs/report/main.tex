@@ -1,0 +1,458 @@
+% SarcaSense v2: technical report of the project (IEEE two-column)
+% Compile on Overleaf with pdfLaTeX (BibTeX runs automatically).
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\graphicspath{{figures/}}
+
+% ---------------- fill this in ----------------
+\newcommand{\authorname}{[Your Name]}
+% ----------------------------------------------
+
+\newcommand{\unk}{\texttt{<UNK>}}
+
+\begin{document}
+
+\title{SarcaSense v2: Recurrent Networks versus Pre-trained Transformers\\ for Explainable Sarcasm Detection in News Headlines}
+
+\author{\IEEEauthorblockN{\authorname}
+\IEEEauthorblockA{SarcaSense project technical report\\
+Code: \url{https://github.com/razanaqvi14/SarcaSense}\\
+Live demo: \url{https://sarcasense.onrender.com}}}
+
+\maketitle
+
+\begin{abstract}
+SarcaSense classifies an English news headline as sarcastic or not and shows which words drove the decision. A first version (v1) reported 86.5\% test accuracy for a BiLSTM + BiGRU + attention network, but a review found test-set leakage in its word vectors, distorted attention on padding and a single unseeded split. This report describes v2, a controlled study on the News Headlines Dataset for Sarcasm Detection (28,395 headlines after removing duplicates and label conflicts). Nineteen models (linear baselines, five word representations, six recurrent and convolutional architectures, an Optuna-tuned network, and three fine-tuned transformers) are trained on the same three seeded 80/10/10 splits and compared with McNemar's test, calibration error, robustness slices, a source-cue shortcut test and four explanation methods scored for faithfulness. DeBERTa-v3-base is the most accurate model (93.7\% $\pm$ 0.7) and beats the best recurrent network on every split ($p < 10^{-10}$). The recurrent networks reach 88--89\%, only about one point above a TF-IDF linear SVM. Removing TheOnion's typical words flips about 10\% of sarcastic verdicts for both model families, so part of what any model learns is the publication's style. For the RNN, occlusion and Integrated Gradients are far more faithful than chance. The deployed web application serves the 33~MB SarcaSense-RNN v2 (88.3\% $\pm$ 0.6), because DeBERTa needs 712~MB and about 0.8~s per headline on one CPU core, which does not fit a 512~MB free hosting plan.
+\end{abstract}
+
+\begin{IEEEkeywords}
+sarcasm detection, natural language processing, LSTM, GRU, transformers, DeBERTa, explainability, Integrated Gradients, calibration, shortcut learning
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+
+\subsection{Problem Statement}
+Sarcasm says the opposite of what is meant: ``Great, another Monday'' uses a positive word to express annoyance. A text classifier sees only the words, so sentiment models often score sarcastic praise as positive. This project addresses a narrow version of the problem:
+\begin{itemize}
+  \item \textbf{Input:} one English news headline or short sentence.
+  \item \textbf{Output:} a label (sarcastic / not sarcastic), a calibrated probability, the words that pushed the decision each way, and warnings when the prediction should not be trusted.
+  \item \textbf{Constraint:} the deployed model must run on a CPU-only server with 512~MB of memory.
+\end{itemize}
+
+\subsection{Background and Motivation for v2}
+Automatic sarcasm detection moved from rules and hand-made features~\cite{tepperman2006,davidov2010,gonzalez2011,riloff2013} to neural networks~\cite{ghosh2016,amir2016} and, from 2019, to pre-trained transformers~\cite{devlin2019}; see~\cite{joshi2017} for a survey. The v1 SarcaSense model followed the neural route. Re-examining it exposed seven problems, each of which v2 addresses:
+\begin{enumerate}
+  \item Word2Vec was trained on all headlines including the test set, so test headlines never contained unknown words.
+  \item The cleaning turned the possessive ``'s'' into ``has'' and lemmatised verbs as nouns (``was'' $\rightarrow$ ``wa'').
+  \item All punctuation was removed, losing cues such as ``?'' and ``:''.
+  \item The attention softmax covered padding, so up to half the attention of a short headline fell on padding.
+  \item Every unknown word shared one \unk\ vector about eight times longer than an average word vector, so nonsense was classified with high confidence.
+  \item One unseeded split and accuracy only: no variance, significance test, calibration or robustness check.
+  \item Attention was the only explanation and was never tested for faithfulness.
+\end{enumerate}
+
+\subsection{Research Questions}
+\begin{itemize}
+  \item \textbf{RQ1 Cleaning:} which normalisation choices help?
+  \item \textbf{RQ2 Representation:} random, corpus Word2Vec (leak-free), FastText or pre-trained GloVe vectors?
+  \item \textbf{RQ3 Architecture:} linear, CNN, recurrent or pre-trained transformer?
+  \item \textbf{RQ4 Explainability:} which explanation method is faithful to the model?
+  \item \textbf{RQ5 Evaluation:} how accurate, calibrated and robust are the models, and do they learn sarcasm or the publication's style?
+\end{itemize}
+
+\subsection{Uses and Limitations}
+Applications include cleaner sentiment analysis of reviews, flagging satire shared as real news, content moderation and routing sarcastic complaints to a human. The main risks are that sarcasm often needs context the model never sees, that models learn dataset artefacts~\cite{gururangan2018,geirhos2020}, and that explanations can look plausible without reflecting the model's reasoning~\cite{jain2019,wiegreffe2019}.
+
+% =====================================================================
+\section{Background}
+
+\subsection{Word Representations}
+Word2Vec~\cite{mikolov2013} learns vectors by predicting context words; GloVe~\cite{pennington2014} factorises global co-occurrence counts and is available pre-trained on billions of words; FastText~\cite{bojanowski2017} builds vectors from character n-grams, so it can represent words it has never seen.
+
+\subsection{Recurrent and Convolutional Networks}
+The LSTM~\cite{hochreiter1997} and GRU~\cite{cho2014} use gates to avoid vanishing gradients~\cite{bengio1994}; bidirectional variants~\cite{schuster1997} give each word its left and right context. A sequence of hidden states $h_1,\dots,h_T$ must be pooled into one vector: the last state, the element-wise maximum, the mean, or an additive attention average~\cite{bahdanau2015,yang2016}
+\begin{equation}
+\alpha_t = \frac{\exp(w^\top h_t + b)}{\sum_{k \in \mathcal{M}} \exp(w^\top h_k + b)}, \qquad c = \sum_{t \in \mathcal{M}} \alpha_t h_t ,
+\end{equation}
+where $\mathcal{M}$ is the set of real (non-padding) positions; v1 summed over all positions. TextCNN~\cite{kim2014} applies convolutions over word windows instead.
+
+\subsection{Pre-trained Transformers}
+Transformers~\cite{vaswani2017} replace recurrence with self-attention. BERT~\cite{devlin2019} is pre-trained by masked language modelling and fine-tuned per task. DistilBERT~\cite{sanh2019} is a 40\% smaller distilled BERT, RoBERTa~\cite{liu2019} trains longer on more data, and DeBERTa-v3~\cite{he2023} separates content and position in attention and uses ELECTRA-style pre-training. Their sub-word tokenisers have no unknown words.
+
+\subsection{Calibration}
+A model is calibrated if, among predictions made with confidence 0.8, about 80\% are correct. The expected calibration error (ECE) averages $|\text{accuracy} - \text{confidence}|$ over confidence bins. Temperature scaling~\cite{guo2017} divides the logit $z$ by one scalar $T$ fitted on validation data, $P(\text{sarcastic}) = \sigma(z/T)$; it changes confidence but never the predicted class.
+
+\subsection{Explanation Methods and Faithfulness}
+For a headline with word vectors $x_1,\dots,x_n$ and logit $F(x)$:
+\begin{itemize}
+  \item \textbf{Gradient $\times$ input}~\cite{shrikumar2017}: $a_i = \nabla_{x_i} F(x) \cdot x_i$, a first-order estimate.
+  \item \textbf{Integrated Gradients}~\cite{sundararajan2017}: averages gradients along a straight path from a baseline $x'$ to $x$,
+  \begin{equation}
+  a_i = (x_i - x'_i) \cdot \frac{1}{m}\sum_{k=1}^{m} \nabla_{x_i} F\!\left(x' + \tfrac{k}{m}(x - x')\right),
+  \end{equation}
+  with $m = 32$ steps; the scores sum approximately to $F(x) - F(x')$.
+  \item \textbf{Occlusion}~\cite{zeiler2014}: $a_i = F(x) - F(x_{\setminus i})$, the change when word $i$ is removed.
+  \item \textbf{Attention}: the weights $\alpha_t$; unsigned, so they cannot say which way a word pushed.
+\end{itemize}
+Faithfulness is measured with the ERASER metrics~\cite{deyoung2020}. \emph{Comprehensiveness} is the drop in the predicted-class probability when the top-ranked 10, 20, 30 and 50\% of words are deleted (higher is better); \emph{sufficiency} is the drop when only those words are kept (lower is better). A random ranking gives the reference point.
+
+\subsection{Related Work}
+Table~\ref{tab:related} lists the main studies. Misra and Arora~\cite{misra2023} built the headlines dataset to avoid the label noise of hashtag-based Twitter corpora, and their CNN + BiLSTM + attention model~\cite{misra2019} reached 89.7\% on its first version. Benchmarks such as SemEval-2018 Task~3~\cite{vanhee2018}, SARC~\cite{khodak2018} and iSarcasmEval~\cite{abufarha2022} target conversational sarcasm.
+
+\begin{table}[!t]
+\caption{Related Work on Sarcasm Detection}
+\label{tab:related}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright}p{2.2cm}>{\raggedright}p{1.4cm}>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Work & Data & Method / key idea \\
+\midrule
+Davidov~\cite{davidov2010}, 2010 & Tweets, reviews & Semi-supervised sarcastic patterns \\
+Riloff~\cite{riloff2013}, 2013 & Tweets & Positive sentiment vs.\ negative situation \\
+Ghosh \& Veale~\cite{ghosh2016}, 2016 & Tweets & CNN + LSTM + DNN, end to end \\
+Amir~\cite{amir2016}, 2016 & Tweets & CNN + user embeddings (speaker context) \\
+Misra \& Arora~\cite{misra2019}, 2019 & Headlines v1 & CNN + BiLSTM + attention; 89.7\% \\
+SarcaSense v1 & Headlines v2 & BiLSTM + BiGRU + attention; 86.5\%, one split \\
+\textbf{SarcaSense v2} & Headlines v2 & 19 models on 3 shared splits; faithfulness, calibration and shortcut tests \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Methodology}
+
+\subsection{Data and Splits}
+The News Headlines Dataset for Sarcasm Detection (v2)~\cite{misra2023} has 28,619 headlines: sarcastic ones from TheOnion and non-sarcastic ones from HuffPost. Before splitting, headlines whose lower-cased text appears with both labels are removed, exact duplicates are dropped, and headlines shorter than three words are discarded, leaving \textbf{28,395 headlines} (47.6\% sarcastic). Three stratified 80/10/10 splits (seeds 0, 1, 2; 22,716 / 2,839 / 2,840 headlines) are created once and used by every model, which makes paired tests possible. Every choice (cleaning, embedding, architecture, hyperparameters, temperature) is made on validation data; test sets are used only for the reported numbers, given as mean $\pm$ standard deviation over the three splits.
+
+\textbf{Analysis.} After tokenisation a headline averages 11.7 tokens, the 95th percentile is 19 and only 0.4\% exceed 24, which fixes the input length at 24. Weighted log-odds with an informative Dirichlet prior~\cite{monroe2008} on the seed-0 training split rank the words that separate the classes (Fig.~\ref{fig:logodds}). ``man'' ($z = 14.5$), ``area'', ``nation'', ``report'', ``study'' and ``finds'' mark TheOnion; ``the'', ``trump'', ``?'', ``why'' and ``how'' mark HuffPost. The 15 strongest sarcastic-side content words are kept as \emph{source cues}: man, area, nation, report, study, finds, woman, into, only, local, new, entire, introduces and two profanities. 20.6\% of seed-0 test headlines contain one.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\columnwidth]{eda_logodds.png}
+\caption{Weighted log-odds $z$-scores on the seed-0 training split (positive = typical of sarcastic headlines).}
+\label{fig:logodds}
+\end{figure}
+
+\subsection{Pipeline Overview}
+Fig.~\ref{fig:pipeline} shows the two model families. Word-level models receive \emph{minimal} cleaning: Unicode NFKC normalisation, lower-casing and a regular expression that splits words and keeps each punctuation mark as its own token. Five cleaning variants were compared on the validation sets with a fast TF-IDF + logistic regression probe: minimal, the exact v1 pipeline, and three ``improved'' variants that fix the ``'s'' bug and differ in whether punctuation is kept and whether verbs are lemmatised as verbs. Minimal was selected and is used by all word-level models (RQ1). Transformers receive the raw text with only Unicode and quotation-mark normalisation, because case, punctuation and word forms are information their tokeniser already handles.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{pipeline_v2.png}
+\caption{SarcaSense v2: word-level and transformer pipelines share the splits, calibration, evaluation and explanation stages.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Experiments}
+\textbf{Baselines.} Majority class; logistic regression on TF-IDF word uni- and bigrams; logistic regression and a linear SVM on TF-IDF words plus character 2--5-grams (the regularisation strength is chosen on validation).
+
+\textbf{E0, v1 replica.} v1's exact setting on the new splits: Word2Vec trained on all text, frozen, left padding, unmasked attention, hidden size 91, learning rate 0.0093.
+
+\textbf{E1, representation (RQ2).} A masked BiLSTM + BiGRU + attention network with default hyperparameters (hidden 128, dropout 0.3, learning rate $2\times10^{-3}$, frozen embeddings) is trained with five embeddings: random, Word2Vec and FastText trained on the training split only, Word2Vec on all text (reported but not selectable, because it saw test text), and pre-trained GloVe (300-d, Wikipedia + Gigaword). Each embedding is rebuilt for every split.
+
+\textbf{E2, architecture (RQ3).} With the E1 winner fixed: TextCNN (kernels 2, 3, 4), BiLSTM with last state, BiLSTM + attention, and BiLSTM + BiGRU with attention, max or mean pooling. All recurrent models use packed sequences, so padding never enters the RNN or the pooling.
+
+\textbf{E3, hyperparameter search.} Optuna~\cite{akiba2019} with the TPE sampler~\cite{bergstra2011} and a median pruner runs 30 trials of 8 epochs on the seed-0 training and validation data. Unlike v1, the learning rate (and weight decay) are sampled on a log scale, and dropout and whether to fine-tune the embeddings are also searched (Table~\ref{tab:optuna}). The selected configuration, \textbf{SarcaSense-RNN v2}, is retrained on all three splits.
+
+\textbf{Transformers.} DistilBERT-base-uncased, RoBERTa-base and DeBERTa-v3-base are fine-tuned for three epochs with AdamW~\cite{loshchilov2019} (learning rate $5\times10^{-5}$ for DistilBERT, $2\times10^{-5}$ otherwise), batch size 32, 6\% linear warm-up, weight decay 0.01 and a maximum of 64 sub-word tokens.
+
+All neural models minimise binary cross-entropy with AdamW, clip gradients at 1.0 and use early stopping on validation loss with patience 3, restoring the best weights~\cite{prechelt1998}. Training ran on a Kaggle GPU in Python with PyTorch, Hugging Face Transformers, gensim, scikit-learn and Optuna.
+
+\begin{table}[!t]
+\caption{Optuna Search Space and Selected Values (E3)}
+\label{tab:optuna}
+\centering
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Hyperparameter & Search space & Selected \\
+\midrule
+Hidden units / direction & log-integer 64--384 & 104 \\
+Dropout & 0.0--0.5 & 0.38 \\
+Learning rate & log-uniform $3\times10^{-4}$--$10^{-2}$ & $1.33\times10^{-3}$ \\
+Weight decay & log-uniform $10^{-6}$--$10^{-2}$ & $9.9\times10^{-5}$ \\
+Batch size & \{64, 128, 256\} & 64 \\
+Embeddings & \{frozen, fine-tuned\} & fine-tuned \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{SarcaSense-RNN v2}
+The final word-level model maps each token to a 300-d GloVe vector (vocabulary of 26,216 entries including \texttt{<PAD>} and \unk; vectors fine-tuned), runs a BiLSTM and a BiGRU with 104 units per direction over the real tokens only, averages the 208-d outputs over real positions, and applies a linear layer. It has 8.4~million parameters, 7.9~million of them in the embedding table, and its weights take 33~MB. Because it uses mean pooling it has no attention layer; its explanations come from Integrated Gradients, occlusion and gradient $\times$ input.
+
+\subsection{Evaluation}
+Each model stores its validation and test logits for every split, and all metrics are computed from them: accuracy, macro F1, the Matthews correlation coefficient (MCC), ROC-AUC and ECE (15 bins). Further analyses use the seed-0 test set: 95\% bootstrap confidence intervals~\cite{efron1993} (2,000 resamples), McNemar's exact test~\cite{mcnemar1947} per split, temperature scaling, accuracy on slices (unknown words, source cues, length), the shortcut test and faithfulness on 300 headlines.
+
+% =====================================================================
+\section{Results}
+
+\subsection{Overall Comparison}
+Table~\ref{tab:compare} and Fig.~\ref{fig:compare} give the results for all models.
+\begin{itemize}
+  \item \textbf{Transformers lead clearly.} DeBERTa-v3-base reaches 93.7\% $\pm$ 0.7 (MCC 0.875), followed by RoBERTa (92.6\%) and DistilBERT (91.4\%).
+  \item \textbf{Recurrent networks reach 88--89\%.} The best is BiLSTM + BiGRU + attention with GloVe at 89.1\% $\pm$ 0.5, but most recurrent variants lie within one standard deviation of each other.
+  \item \textbf{Linear models are close behind.} The TF-IDF linear SVM scores 87.5\% $\pm$ 0.3: word and character n-grams carry most of the signal.
+  \item \textbf{v1, measured fairly.} The v1 replica gets 87.3\% $\pm$ 0.5, above its original single-split 86.5\% but no better than the linear SVM.
+\end{itemize}
+
+\begin{table*}[!t]
+\caption{All Models on the Same Three Splits (Test Set, Mean $\pm$ Std over Seeds 0--2)}
+\label{tab:compare}
+\centering
+\footnotesize
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Group & Model & Accuracy (\%) & Macro F1 (\%) & MCC & ROC-AUC & ECE (\%) \\
+\midrule
+Baseline & Majority class & 52.4 $\pm$ 0.0 & 34.4 $\pm$ 0.0 & 0.000 & -- & 0.0 \\
+\midrule
+Linear & LogReg, TF-IDF words 1--2 & 87.1 $\pm$ 0.9 & 87.0 $\pm$ 0.9 & 0.741 & 0.944 & 2.3 \\
+ & LogReg, TF-IDF words + chars & 87.2 $\pm$ 0.2 & 87.1 $\pm$ 0.2 & 0.743 & 0.945 & 2.6 \\
+ & Linear SVM, TF-IDF words + chars & 87.5 $\pm$ 0.3 & 87.4 $\pm$ 0.3 & 0.749 & 0.946 & 18.8$^\ddagger$ \\
+\midrule
+v1 & v1 replica (Word2Vec all text, unmasked) & 87.3 $\pm$ 0.5 & 87.3 $\pm$ 0.5 & 0.748 & 0.950 & 2.6 \\
+\midrule
+E1: embedding & Random initialisation & 86.2 $\pm$ 0.1 & 86.2 $\pm$ 0.1 & 0.724 & 0.939 & 1.8 \\
+(BiLSTM+BiGRU & Word2Vec, training split & 87.6 $\pm$ 0.1 & 87.6 $\pm$ 0.1 & 0.753 & 0.951 & 2.4 \\
+\ + attention) & FastText, training split & 87.6 $\pm$ 1.4 & 87.6 $\pm$ 1.4 & 0.754 & 0.951 & 1.6 \\
+ & Word2Vec, all text (leaks test text)$^\dagger$ & 88.5 $\pm$ 0.7 & 88.5 $\pm$ 0.7 & 0.771 & 0.956 & 2.6 \\
+ & GloVe, pre-trained (selected) & 89.1 $\pm$ 0.5 & 89.0 $\pm$ 0.5 & 0.781 & 0.957 & 3.3 \\
+\midrule
+E2: architecture & TextCNN, max pool & 87.8 $\pm$ 0.7 & 87.7 $\pm$ 0.7 & 0.755 & 0.947 & 3.4 \\
+(GloVe) & BiLSTM, last state & 88.3 $\pm$ 1.0 & 88.2 $\pm$ 1.0 & 0.765 & 0.954 & 3.5 \\
+ & BiLSTM + attention & 88.6 $\pm$ 0.9 & 88.6 $\pm$ 0.9 & 0.771 & 0.955 & 3.6 \\
+ & BiLSTM+BiGRU + attention (= GloVe row above) & 89.1 $\pm$ 0.5 & 89.0 $\pm$ 0.5 & 0.781 & 0.957 & 3.3 \\
+ & BiLSTM+BiGRU, max pool & 88.9 $\pm$ 1.2 & 88.9 $\pm$ 1.2 & 0.777 & 0.958 & 3.4 \\
+ & BiLSTM+BiGRU, mean pool (selected on validation) & 88.8 $\pm$ 0.5 & 88.8 $\pm$ 0.5 & 0.776 & 0.958 & 3.8 \\
+\midrule
+E3: tuned & \textbf{SarcaSense-RNN v2} (served in the web app) & \textbf{88.3 $\pm$ 0.6} & \textbf{88.3 $\pm$ 0.6} & \textbf{0.765} & \textbf{0.954} & 2.7 \\
+\midrule
+Transformer & DistilBERT-base & 91.4 $\pm$ 0.2 & 91.4 $\pm$ 0.2 & 0.830 & 0.975 & 2.9 \\
+ & RoBERTa-base & 92.6 $\pm$ 0.9 & 92.6 $\pm$ 0.9 & 0.855 & 0.984 & 3.9 \\
+ & \textbf{DeBERTa-v3-base} & \textbf{93.7 $\pm$ 0.7} & \textbf{93.6 $\pm$ 0.7} & \textbf{0.875} & \textbf{0.987} & 3.8 \\
+\bottomrule
+\multicolumn{7}{@{}l}{\scriptsize $^\dagger$Not selectable: its vectors were trained on validation and test text. $^\ddagger$SVM scores are margins, not probabilities; temperature scaling reduces this to 1.5\%.}
+\end{tabular}
+\end{table*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{comparison_accuracy.png}
+\caption{Test accuracy of every model (mean $\pm$ standard deviation over three seeds).}
+\label{fig:compare}
+\end{figure}
+
+\subsection{Representation and Architecture (RQ2, RQ3)}
+\begin{itemize}
+  \item \textbf{Pre-trained vectors help most.} GloVe beats leak-free Word2Vec and FastText by 1.5 points and random initialisation by 2.9 points. It even beats Word2Vec trained on all text, so v1's leakage was not needed to get good vectors.
+  \item \textbf{The leakage was real.} Word2Vec on all text scores 0.9 points above the same vectors trained on the training split only. 36.5\% of seed-0 test headlines contain a word never seen in training, which v1's setup hid.
+  \item \textbf{Pooling hardly matters.} Attention, mean and max pooling on BiLSTM + BiGRU are within 0.3 points; adding the GRU layer to a BiLSTM adds about half a point.
+\end{itemize}
+
+\subsection{Hyperparameter Search}
+The learning rate (importance 0.38) and weight decay (0.31) mattered most; batch size and freezing the embeddings mattered least (both below 0.01; Fig.~\ref{fig:optuna}). The seed-0 training curve (Fig.~\ref{fig:train}) shows the usual pattern: validation loss is lowest at epoch 2 while training loss keeps falling, and early stopping keeps that checkpoint.
+
+\textbf{Honest note.} The tuned model (88.3\% $\pm$ 0.6) is \emph{not} better on the test sets than the untuned mean-pool model it started from (88.8\% $\pm$ 0.5). Tuning used only seed 0's validation set, and the gain there did not carry over to the other splits. The difference is within one standard deviation, and the tuned model is the one exported, calibrated and checked for exact agreement with the web application, so it remains the served model.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.7\columnwidth]{optuna_importance.png}
+\caption{Optuna hyperparameter importance (E3).}
+\label{fig:optuna}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{rnn_final_training.png}
+\caption{SarcaSense-RNN v2, seed 0: loss and validation accuracy per epoch.}
+\label{fig:train}
+\end{figure}
+
+\subsection{Significance}
+On the seed-0 test set DeBERTa scores 94.4\% (95\% CI 93.5--95.2) and SarcaSense-RNN v2 87.6\% (86.5--88.8); the intervals do not overlap. McNemar's test (Table~\ref{tab:mcnemar}) confirms that DeBERTa beats the RNN on every split ($p < 10^{-10}$). The RNN's advantage over the linear SVM is significant on only one of three splits, and its advantage over the v1 replica on two of three.
+
+\begin{table}[!t]
+\caption{McNemar's Test per Split: Headlines Where Only A / Only B Is Correct}
+\label{tab:mcnemar}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+A vs.\ B & Seed 0 & Seed 1 & Seed 2 \\
+\midrule
+DeBERTa vs.\ RNN v2 & 264 / 72$^{*}$ & 230 / 86$^{*}$ & 233 / 111$^{*}$ \\
+DeBERTa vs.\ RoBERTa & 93 / 59$^{*}$ & 79 / 67 & 104 / 64$^{*}$ \\
+RNN v2 vs.\ linear SVM & 158 / 152 & 157 / 136 & 162 / 120$^{*}$ \\
+RNN v2 vs.\ v1 replica & 154 / 160 & 188 / 141$^{*}$ & 173 / 134$^{*}$ \\
+\bottomrule
+\multicolumn{4}{@{}l}{\scriptsize $^{*}p < 0.05$ (exact binomial test).}
+\end{tabular}
+\end{table}
+
+\subsection{Errors}
+On seed 0, DeBERTa makes 160 errors and the RNN 352; 88 headlines fool both. DeBERTa's errors are more often missed sarcasm (107 false negatives, 53 false positives); the RNN's are balanced (158 false negatives, 194 false positives). The RNN's most confident false positives are odd but real news (``Japanese restrooms offer special toilet paper for wiping phones'', 0.996); its confident false negatives are short satire without typical cue words (``podcast a cry for help'', 0.01). DeBERTa's confident misses are satire about named public figures (``Julian Assange: nobody likes a tattletale''), which needs world knowledge.
+
+\subsection{Calibration}
+Table~\ref{tab:calib} and Fig.~\ref{fig:calib} show calibration before and after temperature scaling. The fine-tuned transformers are over-confident ($T = 1.55$ for DeBERTa); SarcaSense-RNN v2 is already well calibrated ($T = 1.03$, ECE 1.4\%), so scaling barely changes it. The linear SVM outputs margins, not probabilities, and needs $T = 0.27$.
+
+\begin{table}[!t]
+\caption{Calibration on the Seed-0 Test Set ($T$ Fitted on Validation)}
+\label{tab:calib}
+\centering
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model & $T$ & ECE before (\%) & ECE after (\%) \\
+\midrule
+DeBERTa-v3-base & 1.55 & 3.7 & 2.3 \\
+SarcaSense-RNN v2 & 1.03 & 1.4 & 1.6 \\
+v1 replica & 1.20 & 3.5 & 2.2 \\
+Linear SVM & 0.27 & 19.4 & 1.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{calibration.png}
+\caption{Reliability diagrams of the best model of each family (chosen on validation), before (red) and after (blue) temperature scaling. The dashed diagonal is perfect calibration.}
+\label{fig:calib}
+\end{figure*}
+
+\subsection{Robustness Slices and the Shortcut Test (RQ5)}
+Table~\ref{tab:slices} breaks seed-0 accuracy down by slice.
+\begin{itemize}
+  \item \textbf{Source cues help both ways.} Sarcastic headlines that contain a cue word are almost always caught (97\%), but sarcastic headlines without one fall to 84\% for the RNN and 90\% for DeBERTa.
+  \item \textbf{The largest gap is cue words in real news.} The RNN classifies only 76.4\% of non-sarcastic headlines containing a cue word correctly, against 94.3\% for DeBERTa; the RNN reads ``man'' or ``study finds'' as satire.
+  \item \textbf{Unknown words cost the RNN little.} GloVe covers most new words, so accuracy only drops from 87.8\% to 87.3\%.
+  \item \textbf{Short headlines are hardest} for every model (84--91\% at 7 tokens or fewer).
+\end{itemize}
+
+\begin{table}[!t]
+\caption{Accuracy (\%) by Slice, Seed-0 Test Set}
+\label{tab:slices}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+Slice & $n$ & SVM & v1 & RNN v2 & DeBERTa \\
+\midrule
+All & 2,840 & 87.4 & 87.8 & 87.6 & 94.4 \\
+No unknown word & 1,802 & 88.0 & 88.8 & 87.8 & 95.0 \\
+Has unknown word & 1,038 & 86.4 & 86.0 & 87.3 & 93.4 \\
+Sarcastic, with cue & 444 & 96.4 & 96.2 & 97.1 & 97.3 \\
+Sarcastic, no cue & 907 & 81.0 & 86.0 & 84.0 & 89.5 \\
+Not sarcastic, with cue & 140 & 75.0 & 75.0 & 76.4 & 94.3 \\
+Not sarcastic, no cue & 1,349 & 90.0 & 87.6 & 88.1 & 96.7 \\
+Length $\le$ 7 tokens & 414 & 86.0 & 87.4 & 84.3 & 91.3 \\
+Length 8--12 & 1,322 & 86.2 & 86.8 & 85.9 & 93.6 \\
+Length $\ge$ 13 & 1,104 & 89.4 & 89.1 & 90.9 & 96.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The \textbf{shortcut test} deletes the cue words from every test headline that contains one and re-scores it (Table~\ref{tab:shortcut}). For sarcastic headlines both models lose about 10 points of confidence and about 10\% of verdicts flip to ``not sarcastic'', so roughly one in ten correct satire detections rests on TheOnion's vocabulary rather than on the joke. On real news with cue words, deleting the cues helps the RNN (its false alarms drop) but slightly hurts DeBERTa, which had not relied on them.
+
+\begin{table}[!t]
+\caption{Shortcut Test: Mean $P(\text{sarcastic})$ Before and After Deleting Cue Words}
+\label{tab:shortcut}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrccc@{}}
+\toprule
+True label & Model & $n$ & Before & After & Flipped \\
+\midrule
+Sarcastic & RNN v2 & 444 & 0.935 & 0.826 & 10.4\% \\
+ & DeBERTa & 444 & 0.967 & 0.879 & 10.1\% \\
+Not sarcastic & RNN v2 & 140 & 0.276 & 0.195 & 12.1\% \\
+ & DeBERTa & 140 & 0.069 & 0.095 & 6.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Explainability (RQ4)}
+Fig.~\ref{fig:faith} reports faithfulness on 300 seed-0 test headlines. For \textbf{SarcaSense-RNN v2}, all three gradient and perturbation methods are far better than a random ranking: deleting the top-ranked words lowers the predicted-class probability by about 0.40--0.43, against 0.07 for random words, and keeping only those words preserves the prediction (sufficiency below zero). Occlusion is the most faithful by a small margin, with Integrated Gradients close behind. For \textbf{DeBERTa}, only occlusion (comprehensiveness about 0.41) clearly beats random (0.14); Integrated Gradients (0.22), attention (0.19) and gradient $\times$ input (0.15) are barely better than chance. Gradient-based explanations of a large transformer are therefore much less trustworthy than those of the small RNN, and attention weights should not be presented as an explanation.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{faithfulness.png}
+\caption{Faithfulness of explanation methods (ERASER metrics, 300 seed-0 test headlines, 95\% CI). Left: comprehensiveness, higher is better. Right: sufficiency, lower is better. The RNN has no attention layer.}
+\label{fig:faith}
+\end{figure*}
+
+Fig.~\ref{fig:attr} shows the methods on four inputs (red pushes towards sarcastic, blue away). For ``area man thrilled to attend another meeting'' all RNN methods put most weight on ``area'', the strongest TheOnion cue, and ``thrilled''. On the conversational ``Oh great, another Monday\ldots'' the RNN says sarcastic (0.97) while DeBERTa says not sarcastic (0.01): DeBERTa has learned what a \emph{headline} from each source looks like, and this sentence is not a headline. The methods often disagree on the top word, which is why the faithfulness test matters.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{attribution_examples.png}
+\caption{Word attributions from each method for SarcaSense-RNN v2 (left) and DeBERTa-v3-base (right). Red pushes towards ``sarcastic'', blue away from it.}
+\label{fig:attr}
+\end{figure*}
+
+% =====================================================================
+\section{Deployment}
+
+\subsection{Choosing the Served Model}
+The web application runs as one container (React front end, nginx, FastAPI and PyTorch) on a free hosting plan with 512~MB of memory and 0.1 of a CPU. Table~\ref{tab:eff} compares the candidates. DeBERTa's weights alone (712~MB) exceed the memory limit, and on one CPU core it takes about 0.8~s per headline even before explanations, which need 30 or more forward passes each. SarcaSense-RNN v2 is 33~MB and takes about 4~ms. It is therefore served as the default model, with the v1 model still selectable for comparison. Both models together use about 395~MiB at start-up and peaked at 449~MiB under load in a 512~MB Docker test.
+
+\begin{table}[!t]
+\caption{Size and Speed (Single Headline, One CPU Thread)}
+\label{tab:eff}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Params & On disk & CPU latency & Accuracy \\
+\midrule
+DeBERTa-v3-base & 184.4 M & 712 MB & $\approx$ 810 ms & 93.7\% \\
+RoBERTa-base & 124.6 M & 479 MB & -- & 92.6\% \\
+DistilBERT-base & 67.0 M & 257 MB & -- & 91.4\% \\
+SarcaSense-RNN v2 & 8.4 M & 33 MB & $\approx$ 4 ms & 88.3\% \\
+\bottomrule
+\multicolumn{5}{@{}l}{\scriptsize Latency measured on a desktop CPU; the server's 0.1 CPU is slower.}
+\end{tabular}
+\end{table}
+
+\subsection{From Notebook to Application}
+An export script re-creates the notebook's data and splits, fits the serving temperature ($T = 1.033$) on seed-0 validation logits, derives the cue-word list, and checks the served model against the notebook: on all 2,840 seed-0 test headlines the largest logit difference is $1.4\times10^{-6}$ and every verdict matches. The application then adds what this study found to matter:
+\begin{itemize}
+  \item \textbf{Signed explanations:} Integrated Gradients (default), occlusion or gradient $\times$ input, colouring each word by the direction and strength of its push; v1 still offers its attention weights, labelled as unsigned.
+  \item \textbf{Reliability notes:} warnings when the input is shorter than three words, is truncated, has 30\% or more unknown words, or is borderline (calibrated confidence below 0.65).
+  \item \textbf{Style-cue check:} the text is re-scored without the cue words; if a sarcastic verdict flips, the user is warned that it rests on TheOnion's vocabulary.
+  \item \textbf{Batch analysis:} up to 1,000 headlines pasted or uploaded as CSV, scored with occlusion-based top words and downloadable as CSV.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion}
+\textbf{Summary.} Under a controlled protocol on 28,395 headlines, fine-tuned DeBERTa-v3-base is the most accurate model (93.7\% $\pm$ 0.7), significantly better than every recurrent network on every split. The recurrent networks reach 88--89\% and beat a TF-IDF SVM by only one to one and a half points, which is significant on only some splits. Pre-trained GloVe vectors were the most useful single change, v1's leakage inflated its vectors' value by about 0.9 points, and the choice of pooling made little difference. SarcaSense-RNN v2 is well calibrated, its occlusion and Integrated Gradients explanations are faithful, and it fits a 512~MB server, so it is the model the web application serves.
+
+\textbf{Limitations.}
+\begin{itemize}
+  \item Labels come from the publication, so every model partly learns TheOnion's and HuffPost's style: about 10\% of sarcastic verdicts flip when cue words are removed.
+  \item Conversational sarcasm is out of domain; the notebook includes a zero-shot test on Reddit SARC~\cite{khodak2018} and iSarcasmEval~\cite{abufarha2022}, but its results were not saved with the run, so they are not reported here.
+  \item Tuning on one split did not improve test accuracy, so the tuned RNN is not the best RNN on the test sets.
+  \item Faithfulness was measured on 300 headlines of one split, and the transformer explanations were mostly unfaithful.
+  \item Latency was measured on a desktop CPU, not on the hosting server.
+\end{itemize}
+
+\textbf{Future work.} Distil DeBERTa into a small student model that fits the server; add headlines from other publications so that style is not a shortcut; tune on all three splits; report the cross-domain evaluation; and study why transformer gradients are unfaithful while occlusion is not.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
