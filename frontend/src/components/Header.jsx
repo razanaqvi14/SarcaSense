@@ -1,12 +1,11 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext";
 
-const today = new Date().toLocaleDateString(undefined, {
-  weekday: "long",
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-});
+// Blank in the pre-rendered HTML, which would otherwise carry the build date.
+const today =
+  typeof window === "undefined"
+    ? "\u00a0"
+    : new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
 export default function Header() {
   const { user, loading, logout } = useAuth();

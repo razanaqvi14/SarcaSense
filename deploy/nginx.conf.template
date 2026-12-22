@@ -39,6 +39,7 @@ http {
         listen ${PORT};
         root /srv/www;
         index index.html;
+        absolute_redirect off;       # TLS ends at the platform edge, so redirects must stay relative
 
         # Batch requests carry up to 100 texts of up to 500 characters each.
         location = /api/predict/batch {
@@ -69,8 +70,14 @@ http {
             include /etc/nginx/snippets/security-headers.conf;
         }
 
+        # Private pages: the empty app shell (marked noindex).
+        location ~ ^/(login|register|history|account)/?$ { rewrite ^ /app.html last; }
+
         location / {
-            try_files $uri /index.html;
+            # Public pages are pre-rendered (/about -> about.html); anything unknown is a real 404.
+            try_files $uri $uri.html $uri/index.html =404;
+            error_page 404 /app.html;
+            rewrite ^/(about|batch)/$ /$1 permanent;
             add_header Cache-Control "no-cache";
             include /etc/nginx/snippets/security-headers.conf;
             add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" always;

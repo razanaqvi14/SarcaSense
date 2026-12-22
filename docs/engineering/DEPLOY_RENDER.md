@@ -257,3 +257,19 @@ git config --unset user.name && git config --unset user.email
 ```
 
 Revoke each personal access token on GitHub (Settings → Developer settings → Personal access tokens) as soon as the push is done.
+
+## 13. Being found on Google and Bing
+
+What the code does: `npm run build` pre-renders the public pages (`/`, `/about`, `/batch`) to real HTML with their own title, description, canonical URL and link-preview tags. `frontend/public/` holds `robots.txt`, `sitemap.xml`, the icons and the share image. Private pages are `noindex`, and unknown URLs return a real 404.
+
+**Once, after the first deploy with these pages:**
+
+1. Open [Google Search Console](https://search.google.com/search-console), choose **URL prefix** and enter `https://sarcasense.onrender.com/`.
+2. Choose **HTML file** verification, download the `google….html` file, put it in `frontend/public/`, push, wait for the deploy, then press **Verify**. Keep the file: removing it undoes the verification.
+3. Under **Sitemaps**, submit `sitemap.xml`.
+4. Under **URL inspection**, enter the home page address, then **Request indexing**. Repeat for `/about`.
+5. In [Bing Webmaster Tools](https://www.bing.com/webmasters), import the site from Search Console.
+
+**Adding a public page:** add its route in `App.jsx`, its title and description in `src/seo.js`, its URL in `public/sitemap.xml`, and its name to the trailing-slash `rewrite` in both nginx configs.
+
+**Changing the address (custom domain):** update `SITE` in `src/seo.js`, `public/robots.txt` and `public/sitemap.xml`, then add the new address in Search Console.

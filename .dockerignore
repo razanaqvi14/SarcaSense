@@ -9,6 +9,7 @@ scripts
 deploy/README*
 **/node_modules
 **/dist
+**/dist-ssr
 **/__pycache__
 **/.pytest_cache
 backend/tests

@@ -130,7 +130,7 @@ export default function Batch() {
   return (
     <>
       <section className="intro">
-        <div className="label" style={{ marginBottom: 10 }}>The wire desk</div>
+        <div className="label kicker">The wire desk</div>
         <h1>Check many at once</h1>
         <p>
           Paste one headline per line, or upload a CSV or text file (up to {MAX_ROWS} rows). Nothing here is saved to your

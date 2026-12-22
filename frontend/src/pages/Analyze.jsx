@@ -78,14 +78,14 @@ export default function Analyze() {
           ))}
         </ul>
         {!user && (
-          <p className="muted small" style={{ margin: "14px 0 0" }}>
+          <p className="muted small signin-hint">
             <Link to="/login">Sign in</Link> to keep a history of what you've analyzed.
           </p>
         )}
       </form>
 
       {(error || modelsError) && <p className="error" role="alert">{error || modelsError}</p>}
-      <div ref={resultRef} style={{ scrollMarginTop: 12 }}>
+      <div ref={resultRef} className="result-anchor">
         {result && <ResultCard key={runId} result={result} />}
       </div>
     </>
